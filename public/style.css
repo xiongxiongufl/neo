@@ -508,3 +508,83 @@ output {
     width: 48%;
   }
 }
+.check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+input[type='checkbox'] {
+  width: auto;
+  accent-color: var(--purple);
+}
+dialog code,
+.relation button {
+  overflow-wrap: anywhere;
+}
+.source {
+  font: 14px/1.6 monospace;
+  height: 44vh;
+}
+.graph {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr);
+  gap: 18px;
+}
+#map,
+aside {
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: white;
+  height: 60vh;
+  overflow: auto;
+}
+aside {
+  padding: 20px;
+}
+aside small {
+  margin: 8px 0;
+}
+.relation {
+  border-top: 1px solid var(--line);
+  margin: 12px 0;
+  padding-top: 12px;
+}
+.relation button {
+  text-align: left;
+  font-size: 15px;
+}
+.issues {
+  background: #ffe2cb;
+}
+@media (max-width: 1000px) {
+  nav {
+    gap: 0;
+  }
+  nav button {
+    padding: 10px;
+    font-size: 14px;
+  }
+}
+@media (max-width: 800px) {
+  nav {
+    flex-wrap: wrap;
+  }
+  nav button {
+    flex-direction: column;
+    font-size: 12px;
+    padding: 7px;
+  }
+  .graph {
+    display: block;
+  }
+  #map {
+    height: 42vh;
+  }
+  aside {
+    height: auto;
+    margin-top: 14px;
+  }
+  .heading:has(#asOf) {
+    flex-wrap: wrap;
+  }
+}

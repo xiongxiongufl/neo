@@ -61,11 +61,16 @@ function actions() {
     '</div>'
   )
 }
+let network, revision
 function render() {
+  network?.destroy()
+  network = null
   document.title = 'Neo · ' + page
   $('nav').innerHTML = [
     ['book-open', 'Journal'],
     ['history', 'Timeline'],
+    ['library', 'Knowledge'],
+    ['waypoints', 'Graph'],
     ['heart', 'Legacy'],
   ]
     .map(
@@ -114,6 +119,10 @@ function render() {
       'New entry</button></div><div class="filters"><input type="search" placeholder="Search entries, tags and files" aria-label="Search entries"><select aria-label="Format"><option>All formats</option><option>Writing</option><option>Audio</option><option>Video</option><option>Image</option><option>Attachments</option></select></div><section id="results"></section>'
     $('input').oninput = $('select').onchange = filter
     filter()
+  } else if (page === 'Knowledge') {
+    knowledge().catch(() => notify('Could not load records'))
+  } else if (page === 'Graph') {
+    graph().catch(() => notify('Could not load graph'))
   } else {
     const people = [...new Set(entries.map((e) => e.recipient).filter(Boolean))]
     if (!people.includes(person)) person = people[0] || ''
@@ -233,6 +242,7 @@ function modal(title, content) {
   dialog.scrollTop = 0
 }
 function attachment(file, url) {
+  if (file.missing) return 'Missing file · ' + escapeText(file.name)
   const name = escapeText(file.name)
   const media =
     file.type.startsWith('image/') && !file.type.includes('svg')
@@ -326,7 +336,10 @@ function editor(mode, e = {}, prompt = '') {
       '<label>Legacy preview for<input name="recipient" placeholder="Private to me" value="' +
       escapeText(e.recipient || '') +
       '"></label>' +
-      '<small>Includes all attachments. Nothing is sent.</small><div role="alert"></div>' +
+      '<small>Leave blank to keep private. A name enables preview with all attachments.</small>' +
+      '<label class="check"><input type="checkbox" name="ai_access" ' +
+      (e.ai_access ? 'checked' : '') +
+      '> Allow future local AI processing</label><div role="alert"></div>' +
       '<div class="foot"><button type="button" id="cancel">Cancel</button><button class="primary" type="submit">Save entry</button></div></form>',
   )
   const form = $('form'),
@@ -457,6 +470,7 @@ function editor(mode, e = {}, prompt = '') {
       return
     }
     const data = new FormData(form)
+    data.set('ai_access', String(form.elements.ai_access.checked))
     data.set('id', e.id || '')
     data.set('version', e.version || '')
     data.set(
@@ -497,15 +511,9 @@ document.addEventListener('click', (event) => {
   }
   if (mode) editor(mode)
   if (id) view(entries.find((e) => e.id === id))
+  if (button.dataset.record) openRecord(button.dataset.record)
   if (prompt !== undefined) editor('Write', {}, prompts[prompt][2])
 })
-$('#settings').onclick = () =>
-  modal(
-    'Local vault',
-    '<p>Neo stores entries and original files on this Mac in <code>~/.neo</code> by default. Anyone with access to this running app can read them.</p><p>The ZIP contains all private entries and files in readable form. Keep it somewhere secure.</p><a class="primary" href="/export">' +
-      icon('download') +
-      'Export entire archive</a>',
-  )
 async function refresh() {
   try {
     const response = await fetch('/entries')
@@ -513,10 +521,270 @@ async function refresh() {
       (a, b) =>
         b.date.localeCompare(a.date) || b.created.localeCompare(a.created),
     )
+    const query = $('main input[type=search]')?.value
+    const format = $('main select')?.value
     render()
+    if (page === 'Timeline' && query !== undefined) {
+      $('main input').value = query
+      $('main select').value = format
+      filter()
+    }
   } catch {
     main.textContent =
       'Cannot load the vault. Check that Neo is running and reload.'
   }
 }
-refresh()
+
+async function request(route, options) {
+  const response = await fetch(route, options)
+  if (!response.ok) throw Error(await response.text())
+  return response.json()
+}
+function recordButton(record) {
+  return (
+    '<button class="row" data-record="' +
+    record.id +
+    '">' +
+    icon('file-text') +
+    '<div><b>' +
+    escapeText(record.title || record.file) +
+    '</b><small>' +
+    escapeText(record.file) +
+    '</small></div>' +
+    icon('chevron-right') +
+    '</button>'
+  )
+}
+async function knowledge() {
+  const query = $('#findRecord')?.value || ''
+  main.innerHTML =
+    '<div class="heading"><h2>Knowledge</h2><button id="newRecord">' +
+    icon('plus') +
+    'New record</button></div><input id="findRecord" type="search" placeholder="Search notes, properties and paths" aria-label="Find records"><section id="library"></section>'
+  const library = $('#library'),
+    search = $('#findRecord')
+  $('#newRecord').onclick = () => editSource()
+  search.value = query
+  async function find() {
+    const query = search.value
+    const records = await request('/records?q=' + encodeURIComponent(query))
+    if (!library.isConnected || search.value !== query) return
+    const result = records.filter((r) => !r.journal)
+    library.innerHTML =
+      result.map(recordButton).join('') ||
+      '<div class="empty">No matching records</div>'
+    paint()
+  }
+  search.oninput = () => find().catch(() => notify('Search unavailable'))
+  await find()
+}
+async function openRecord(id) {
+  try {
+    const record = await request('/records/' + id)
+    if (record.journal) return view(record)
+    editSource(record)
+  } catch {
+    notify('Record unavailable. Refresh the vault.')
+  }
+}
+function editSource(record) {
+  const id = record?.id || crypto.randomUUID()
+  const note =
+    '---\nid: ' +
+    id +
+    '\ntitle: New record\nprivacy: private\nai_access: false\nlegacy_access: false\n---\n'
+  let source = record?.source ?? note
+  if (record && !record.meta.id) {
+    if (/\.ya?ml$/i.test(record.file)) source = 'id: ' + id + '\n' + source
+    else if (/^---\r?\n/.test(source))
+      source = source.replace(/^---\r?\n/, '---\nid: ' + id + '\n')
+    else source = '---\nid: ' + id + '\n---\n' + source
+  }
+  modal(
+    record ? 'Edit record' : 'New record',
+    '<form><label>Vault path<input name="file" required value="' +
+      escapeText(record?.file || 'knowledge/new-record.md') +
+      '" ' +
+      (record ? 'readonly' : '') +
+      '></label>' +
+      '<label>Markdown or YAML<textarea class="source" name="source" spellcheck="false">' +
+      escapeText(source) +
+      '</textarea></label>' +
+      '<small>Use [[Title]] for links. Keep the record ID when editing.</small><div role="alert"></div><div class="foot"><button type="button" id="cancel">Cancel</button><button class="primary">Save record</button></div></form>',
+  )
+  const form = $('form')
+  let dirty = false
+  form.oninput = () => (dirty = true)
+  dialog.oncancel = (event) => {
+    if (dirty && !confirm('Discard unsaved changes?')) event.preventDefault()
+  }
+  dialog.onclose = () => {
+    dialog.oncancel = null
+    dialog.onclose = null
+  }
+  $('#cancel').onclick = () => dialog.requestClose()
+  if (!record)
+    form.elements.file.onchange = () => {
+      if (
+        form.elements.source.value === note &&
+        /\.ya?ml$/i.test(form.elements.file.value)
+      )
+        form.elements.source.value = note.slice(4, -4)
+    }
+  form.onsubmit = async (event) => {
+    event.preventDefault()
+    const payload = {
+      ...Object.fromEntries(new FormData(form)),
+      id: record?.id,
+      version: record?.version,
+    }
+    form.inert = true
+    try {
+      await request('/records', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      })
+      dialog.close()
+      notify('Record saved')
+      await refresh()
+    } catch (err) {
+      form.querySelector('[role=alert]').textContent = err.message
+    } finally {
+      form.inert = false
+    }
+  }
+}
+async function graph() {
+  const date = $('#asOf')?.value || ''
+  main.innerHTML =
+    '<div class="heading"><h2>Knowledge graph</h2><label>Relationships on <input id="asOf" type="date" value="' +
+    date +
+    '"></label></div>' +
+    '<div class="graph"><div id="map"></div><aside><h3>Connections</h3><small id="count"></small><section id="connections"></section></aside></div>'
+  const canvas = $('#map')
+  $('#asOf').onchange = render
+  const { nodes, edges } = await request('/graph?date=' + date)
+  if (!canvas.isConnected) return
+  const lookup = new Map(nodes.map((n) => [n.id, n]))
+  const title = (id) => lookup.get(id)?.title || lookup.get(id)?.file
+  const dots = nodes.map((n) => ({
+    id: n.id,
+    label: title(n.id).slice(0, 32),
+    color: n.type === 'journal' ? '#cc8367' : '#8066a5',
+  }))
+  network = new vis.Network(
+    canvas,
+    {
+      nodes: dots,
+      edges: edges.map(({ from, to, type }) => ({ from, to, label: type })),
+    },
+    {
+      nodes: { shape: 'dot', size: 13, font: { face: 'DM', size: 15 } },
+      edges: {
+        arrows: 'to',
+        color: '#af9bbd',
+        font: { size: 12, background: '#faf9f7' },
+      },
+      physics: { stabilization: { iterations: 120 } },
+      interaction: { hover: true },
+    },
+  )
+  $('#count').textContent =
+    nodes.length +
+    ' records · ' +
+    edges.length +
+    (edges.length === 1 ? ' link' : ' links')
+  const side = $('#connections')
+  function show(id) {
+    const related = edges.filter(
+      (edge) => !id || edge.from === id || edge.to === id,
+    )
+    side.innerHTML =
+      (id ? recordButton(lookup.get(id)) : '') +
+      (related
+        .map(
+          (edge) =>
+            '<div class="relation"><button data-record="' +
+            edge.record +
+            '">' +
+            escapeText(
+              title(edge.from) + ' → ' + edge.type + ' → ' + title(edge.to),
+            ) +
+            '</button>' +
+            '<small>' +
+            escapeText(
+              [edge.valid_from, edge.valid_until]
+                .map((d) => d || '…')
+                .join(' – '),
+            ) +
+            '</small>' +
+            edge.evidence
+              .map(
+                (item) =>
+                  '<button data-record="' +
+                  item +
+                  '">Evidence · ' +
+                  escapeText(title(item)) +
+                  '</button>',
+              )
+              .join('') +
+            '</div>',
+        )
+        .join('') ||
+        '<p>Connect records with [[Title]] in a journal entry or knowledge note.</p>')
+    paint()
+  }
+  network.on('click', (event) => show(event.nodes[0]))
+  show()
+}
+async function settings() {
+  const status = await request('/vault')
+  modal(
+    'Local vault',
+    '<p><code>' +
+      escapeText(status.root) +
+      '</code></p><p>' +
+      status.count +
+      ' records · ' +
+      status.edges +
+      ' connections</p>' +
+      status.issues
+        .map(
+          (issue) =>
+            '<p>' + escapeText(issue.file + ' — ' + issue.message) + '</p>',
+        )
+        .join('') +
+      '<button id="rebuild">' +
+      icon('refresh-cw') +
+      'Rebuild index</button><p>Anyone with access to the running app can read your vault. The ZIP includes private records and original files in readable form.</p><a class="primary" href="/export">' +
+      icon('download') +
+      'Export entire archive</a>',
+  )
+  $('#rebuild').onclick = async () => {
+    try {
+      await request('/vault/rebuild', { method: 'POST' })
+      await settings()
+    } catch {
+      alert('Could not rebuild the index. Check vault access.')
+    }
+  }
+}
+$('#settings').onclick = () =>
+  settings().catch(() => notify('Vault unavailable'))
+async function sync() {
+  try {
+    const status = await request('/vault')
+    $('#settings').classList.toggle('issues', Boolean(status.issues.length))
+    if (!dialog.open && revision !== status.revision) {
+      revision = status.revision
+      await refresh()
+    }
+  } catch {
+    if (revision === undefined)
+      main.textContent = 'Cannot connect to the vault. Retrying…'
+    revision = null
+  }
+  setTimeout(sync, 1800)
+}
+sync()
