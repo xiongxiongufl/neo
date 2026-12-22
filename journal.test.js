@@ -10,7 +10,7 @@ test('private entry lifecycle with mixed media', async (t) => {
   const vault = fs.mkdtempSync(path.join(os.tmpdir(), 'neo-test-'))
   const port = 33000 + Math.floor(Math.random() * 20000)
   const origin = 'http://127.0.0.1:' + port
-  const child = spawn(process.execPath, ['server.js'], {
+  const child = spawn('uv', ['run', 'python', '-m', 'neo'], {
     env: { ...process.env, PORT: port, NEO_VAULT: vault },
   })
   t.after(async () => {

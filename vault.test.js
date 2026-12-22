@@ -8,18 +8,17 @@ const os = require('node:os')
 const { once } = require('node:events')
 const { setTimeout: pause } = require('node:timers/promises')
 
-function createVault(t) {
+function createVault() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'neo-vault-'))
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
   const env = { ...process.env, NEO_VAULT: root }
   const run = () =>
-    execFileSync(process.execPath, ['server.js', '--rebuild'], { env })
+    execFileSync('uv', ['run', 'python', '-m', 'neo', '--rebuild'], { env })
   return { root, env, run }
 }
 async function serve(t, env) {
   const port = 53000 + Math.floor(Math.random() * 10000)
   const origin = 'http://127.0.0.1:' + port
-  const child = spawn(process.execPath, ['server.js'], {
+  const child = spawn('uv', ['run', 'python', '-m', 'neo'], {
     env: { ...env, PORT: port },
   })
   child.stderr.pipe(process.stderr)
@@ -43,7 +42,8 @@ async function serve(t, env) {
   return { request, json, rebuild }
 }
 test('legacy migration verifies originals and cannot resurrect a deleted note', (t) => {
-  const { root, run } = createVault(t)
+  const { root, run } = createVault()
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
   const db = new DatabaseSync(path.join(root, 'journal.sqlite'))
   const entry = {
     id: 'abcd',
@@ -79,8 +79,9 @@ test('legacy migration verifies originals and cannot resurrect a deleted note', 
   )
 })
 test('external notes, conflicts, temporal links, export and privacy', async (t) => {
-  const { root, env } = createVault(t)
+  const { root, env } = createVault()
   const { request, json, rebuild } = await serve(t, env)
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
   const file = path.join(root, 'memory/journal/diary.md')
   const write = (source) => fs.writeFileSync(file, source)
   const source =

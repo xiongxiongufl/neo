@@ -2,18 +2,27 @@
   "dependencies": {
     "@fontsource-variable/dm-sans": "^5.3.1",
     "@fontsource/instrument-serif": "^5.3.1",
-    "chokidar": "^4.0.3",
-    "express": "^5.3.0",
-    "lucide": "^1.94.0",
-    "multer": "^2.5.0",
-    "vis-network": "^10.3.1",
-    "yaml": "^2.9.1",
-    "yazl": "^3.3.1"
+    "lucide-react": "^1.94.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "vis-network": "^10.3.1"
   },
   "scripts": {
-    "start": "node server.js",
-    "test": "node --test",
-    "rebuild": "node server.js --rebuild"
+    "start": "npm run build && uv run --locked python -m neo",
+    "test": "node --test journal.test.js vault.test.js && uv run --locked python -m pytest && vitest run src",
+    "rebuild": "uv run --locked python -m neo --rebuild",
+    "build": "tsc && vite build",
+    "test:e2e": "npm run build && playwright test tests/e2e"
   },
-  "name": "neo"
+  "name": "neo",
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "prettier": "^3.10.3",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2"
+  }
 }
