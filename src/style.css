@@ -1,10 +1,10 @@
 @font-face {
   font-family: DM;
-  src: url(/sans.woff2);
+  src: url(@fontsource-variable/dm-sans/files/dm-sans-latin-wght-normal.woff2);
 }
 @font-face {
   font-family: Instrument;
-  src: url(/serif.woff2);
+  src: url(@fontsource/instrument-serif/files/instrument-serif-latin-400-normal.woff2);
 }
 * {
   box-sizing: border-box;
@@ -139,7 +139,7 @@ main {
   border-radius: 26px;
   background:
     linear-gradient(#49264221, #1b142e54),
-    url(0.jpg) center 59% / cover;
+    url(/0.jpg) center 59% / cover;
   display: flex;
   flex-direction: column;
   align-items: center;
